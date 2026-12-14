@@ -1,0 +1,6 @@
+{
+  "name": "Voxa — WhatsApp & Web Calling",
+  "description": "Real-time voice & video calling, voice messages, reactions, link previews, and group/DM chat.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": []
+}
