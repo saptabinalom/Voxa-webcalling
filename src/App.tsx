@@ -58,7 +58,6 @@ import { Avatar } from './components/Avatar';
 import { MessageBubble } from './components/MessageBubble';
 import { VoiceRecorder } from './components/VoiceRecorder';
 import { CallOverlay } from './components/CallOverlay';
-import { AdminConsoleModal } from './components/AdminConsoleModal';
 import { BrandMark } from './components/BrandMark';
 import { PermissionPopupModal } from './components/PermissionPopupModal';
 import { NewChatGroupModal, NewChatModalMode } from './components/NewChatGroupModal';
@@ -94,7 +93,6 @@ export default function App() {
   const [sidebarSearch, setSidebarSearch] = useState('');
   const [mobileShowChat, setMobileShowChat] = useState(false);
   const [infoDrawerOpen, setInfoDrawerOpen] = useState(false);
-  const [adminOpen, setAdminOpen] = useState(() => window.location.pathname.startsWith('/admin'));
   const [permPopupOpen, setPermPopupOpen] = useState(false);
   const [permPopupMode, setPermPopupMode] = useState<'popup' | 'settings'>('popup');
   const [deleteChatTarget, setDeleteChatTarget] = useState<RoomSummary | null>(null);
@@ -1939,15 +1937,6 @@ export default function App() {
         onLocalStreamUpdate={setLocalStream}
         onToast={showToast}
       />
-
-      {/* Admin Console Modal (URL /admin only, no UI button) */}
-      {adminOpen && (
-        <AdminConsoleModal
-          open={adminOpen}
-          onClose={() => setAdminOpen(false)}
-          onToast={showToast}
-        />
-      )}
 
       {/* Device Backup, Notifications & Settings Popup */}
       <PermissionPopupModal

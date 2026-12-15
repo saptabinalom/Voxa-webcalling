@@ -8,6 +8,7 @@ import net from 'net';
 import Database from 'better-sqlite3';
 import { Server as SocketIOServer, type Socket } from 'socket.io';
 import dotenv from 'dotenv';
+import { renderAdminHtml } from './adminHtml.ts';
 
 dotenv.config();
 
@@ -1881,11 +1882,76 @@ function signAdminToken(expSec: number): string | null {
   return `${expSec}.${sig}`;
 }
 
+function extractAdminCookie(req: Request): string | null {
+  const raw = req.headers.cookie;
+  if (!raw) return null;
+  for (const part of raw.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const k = part.slice(0, idx).trim();
+    if (k === 'voxa_adm') {
+      try {
+        return decodeURIComponent(part.slice(idx + 1).trim());
+      } catch {
+        return part.slice(idx + 1).trim();
+      }
+    }
+  }
+  return null;
+}
+
+function isHttpsRequest(req: Request): boolean {
+  const xfProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+  return req.secure || xfProto === 'https';
+}
+
+function setAdminCookie(req: Request, res: Response, token: string): void {
+  const maxAge = 8 * 3600;
+  const encoded = encodeURIComponent(token);
+  if (isHttpsRequest(req)) {
+    res.setHeader(
+      'Set-Cookie',
+      `voxa_adm=${encoded}; Path=/admin; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=None; Partitioned`
+    );
+  } else {
+    res.setHeader('Set-Cookie', `voxa_adm=${encoded}; Path=/admin; Max-Age=${maxAge}; HttpOnly; SameSite=Lax`);
+  }
+}
+
+function clearAdminCookie(req: Request, res: Response): void {
+  if (isHttpsRequest(req)) {
+    res.setHeader(
+      'Set-Cookie',
+      'voxa_adm=; Path=/admin; Max-Age=0; HttpOnly; Secure; SameSite=None; Partitioned'
+    );
+  } else {
+    res.setHeader('Set-Cookie', 'voxa_adm=; Path=/admin; Max-Age=0; HttpOnly; SameSite=Lax');
+  }
+}
+
+function isSafeAdminMutation(req: Request, usedCookieOnly: boolean): boolean {
+  if (!usedCookieOnly || req.method === 'GET' || req.method === 'HEAD') return true;
+  if (req.headers['x-requested-with'] === 'XMLHttpRequest') return true;
+  const origin = req.headers.origin;
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+  if (origin && host) {
+    try {
+      return new URL(origin).host === host;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 function verifyAdminRequest(req: Request): boolean {
   const key = getAdminSigningKey();
   if (!key) return false;
-  const tok = extractBearer(req);
+  const bearer = extractBearer(req);
+  const cookieTok = extractAdminCookie(req);
+  const tok = bearer || cookieTok;
   if (!tok) return false;
+  if (!isSafeAdminMutation(req, !bearer && Boolean(cookieTok))) return false;
   const [expStr, sig] = tok.split('.', 2);
   const exp = Number(expStr);
   if (!Number.isFinite(exp) || exp <= Date.now() / 1000 || !sig) return false;
@@ -1909,6 +1975,17 @@ function deleteMessageIds(mids: string[]): number {
   }
   return count;
 }
+
+app.get(['/admin', '/admin/*', '/admin-login', '/admin.html'], (req, res, next) => {
+  if (req.path.startsWith('/admin/api/')) {
+    next();
+    return;
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.send(renderAdminHtml(GROUP_NAME));
+});
 
 app.get('/admin/api/status', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
@@ -1939,6 +2016,7 @@ app.post('/admin/api/claim', (req, res) => {
     return;
   }
   const token = signAdminToken(Math.floor(Date.now() / 1000) + 8 * 3600);
+  if (token) setAdminCookie(req, res, token);
   res.json({ ok: true, token });
 });
 
@@ -1967,7 +2045,14 @@ app.post('/admin/api/login', (req, res) => {
     return;
   }
   const token = signAdminToken(Math.floor(Date.now() / 1000) + 8 * 3600);
+  if (token) setAdminCookie(req, res, token);
   res.json({ ok: true, token });
+});
+
+app.post('/admin/api/logout', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  clearAdminCookie(req, res);
+  res.json({ ok: true });
 });
 
 app.get('/admin/api/data', (req, res) => {
